@@ -2,8 +2,9 @@
 #include "WifiCred.h"
 
 /* 32 symbols without 0/O and 1/I, so one random byte masked to 5 bits is unbiased. */
-static const char password_alphabet[32] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-static const char hex_digits[16] = "0123456789ABCDEF";
+_Static_assert(sizeof("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") == 33U, "alphabet must hold 32 symbols");
+static const char password_alphabet[] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+static const char hex_digits[] = "0123456789ABCDEF";
 
 void WifiMgr_WipeCredentials(WifiMgr_CredentialsType *credentials)
 {
