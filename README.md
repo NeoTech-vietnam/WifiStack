@@ -6,6 +6,16 @@ Implementation, public contracts, module.cmake and owned tests live here.
 Product configuration is supplied by neocam_csw/Conf. See the integration
 README for host tests, live overrides and publication instructions.
 
+## SoftAP credentials
+
+WifiStack holds no SSID or passphrase. `WifiMgr_Init` resolves per-device
+credentials through `WifiCred` (NVS namespace `neo_wifi`, keys `ssid` and
+`psk`). The product configuration selects whether missing credentials stop the
+AP (`WIFIMGR_PROVISION_REQUIRED`, release) or are generated once and stored
+(`WIFIMGR_PROVISION_GENERATE`, development). Requirements are in
+[docs/requirements.rst](docs/requirements.rst) and the design in
+[docs/specification.rst](docs/specification.rst).
+
 ## Reference-project CI
 
 Pushes to any branch, including main/master, run the reference projects selected

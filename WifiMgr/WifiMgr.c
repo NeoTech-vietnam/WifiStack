@@ -21,7 +21,11 @@ Neo_StatusType WifiMgr_Init(void)
     if (initialized) return NEO_OK;
     Neo_StatusType result = WifiMgr_ValidateConfig(&WifiMgr_Config);
     if (result != NEO_OK) return result;
-    result = WifiIf_Init(&WifiMgr_Config);
+    WifiMgr_CredentialsType credentials;
+    result = WifiMgr_ResolveCredentials(&WifiMgr_Config, &credentials);
+    if (result == NEO_OK) result = WifiIf_Init(&WifiMgr_Config, &credentials);
+    /* The driver keeps its own copy; do not leave the passphrase on the stack. */
+    WifiMgr_WipeCredentials(&credentials);
     if (result == NEO_OK) initialized = TRUE;
     return result;
 }

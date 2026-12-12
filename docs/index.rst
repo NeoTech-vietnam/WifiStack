@@ -6,6 +6,7 @@ Software specification for the WifiStack module in the NeoCam camera project.
 .. toctree::
    :maxdepth: 2
 
+   requirements
    specification
 
 Build and update the documentation

@@ -38,9 +38,13 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (id == WIFI_EVENT_AP_STOP) atomic_store(&ready, false);
 }
 
-Neo_StatusType WifiIf_Init(const WifiMgr_ConfigType *config)
+Neo_StatusType WifiIf_Init(const WifiMgr_ConfigType *config,
+                           const WifiMgr_CredentialsType *credentials)
 {
-    if (WifiMgr_ValidateConfig(config) != NEO_OK) return NEO_E_PARAM;
+    if (WifiMgr_ValidateConfig(config) != NEO_OK ||
+        WifiMgr_ValidateCredentials(credentials) != NEO_OK) {
+        return NEO_E_PARAM;
+    }
     if (wifi_initialized || ap_netif != NULL_PTR || owns_event_loop || event_handler != NULL_PTR) {
         return NEO_E_STATE;
     }
@@ -78,17 +82,22 @@ Neo_StatusType WifiIf_Init(const WifiMgr_ConfigType *config)
     error = esp_wifi_set_storage(WIFI_STORAGE_RAM);
     if (error != ESP_OK) goto failed;
     wifi_config_t wifi = {0};
-    size_t ssid_length = strlen(config->ssid);
-    memcpy(wifi.ap.ssid, config->ssid, ssid_length);
-    memcpy(wifi.ap.password, config->password, strlen(config->password));
+    size_t ssid_length = strlen(credentials->ssid);
+    memcpy(wifi.ap.ssid, credentials->ssid, ssid_length);
+    memcpy(wifi.ap.password, credentials->password, strlen(credentials->password));
     wifi.ap.ssid_len = ssid_length;
     wifi.ap.channel = config->channel;
     wifi.ap.max_connection = config->max_clients;
-    wifi.ap.authmode = config->password[0] == '\0' ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
+    wifi.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    ESP_LOGI("WifiIf", "AP SSID: %s", credentials->ssid);
+    if (config->log_credentials) {
+        ESP_LOGW("WifiIf", "AP passphrase (development logging): %s", credentials->password);
+    }
     error = esp_wifi_set_mode(WIFI_MODE_AP);
     if (error == ESP_OK) error = esp_wifi_set_bandwidth(WIFI_IF_AP,
         config->bandwidth_mhz == 40U ? WIFI_BW40 : WIFI_BW20);
     if (error == ESP_OK) error = esp_wifi_set_config(WIFI_IF_AP, &wifi);
+    memset(&wifi, 0, sizeof(wifi));
     if (error != ESP_OK) goto failed;
     return NEO_OK;
 
