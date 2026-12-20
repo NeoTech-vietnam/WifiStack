@@ -34,7 +34,7 @@ Specification of WifiStack
      - Per-device SoftAP credentials (``NEOCAM-SWS-WifiStack-003`` to ``-006``), refining ``NEOCAM-SRS-WifiStack``. Product configuration no longer holds an SSID or passphrase; open AP mode is removed.
    * - 2026-12-20
      - 1.2
-     - Home network (``NEOCAM-SWS-WifiStack-007`` to ``-012``), refining ``SRS_WifiStack_00010`` to ``-00018``. The camera joins the user's Wi-Fi as a station and keeps its SoftAP. New services ``WifiMgr_JoinNetwork``, ``WifiMgr_ForgetNetwork`` and ``WifiMgr_GetStationStatus``. Host tests pass; behavior on the board is not yet verified.
+     - External network (``NEOCAM-SWS-WifiStack-007`` to ``-012``), refining ``SRS_WifiStack_00010`` to ``-00018``. The camera joins a Wi-Fi network chosen by the user as a station and keeps its SoftAP. New services ``WifiMgr_JoinNetwork``, ``WifiMgr_ForgetNetwork`` and ``WifiMgr_GetStationStatus``. Host tests pass; behavior on the board is not yet verified. Each new or changed function, type and setting carries a ``TRACE[...]`` comment with its requirement IDs, and each test case has an ID.
 
 .. contents:: Contents
    :local:
@@ -44,9 +44,9 @@ Specification of WifiStack
 1 Introduction and functional overview
 --------------------------------------
 
-WifiStack provides a local Wi-Fi access point and, next to it, an optional station link to the user's home network. WifiMgr validates product settings, resolves the device's own SoftAP credentials, waits for readiness transitions and offers the home network services. WifiCred stores the SoftAP credentials and the home network record in NVS. WifiIf owns the ESP-IDF network interfaces, driver and event registrations.
+WifiStack provides a local Wi-Fi access point and, next to it, an optional station link to an external network. WifiMgr validates product settings, resolves the device's own SoftAP credentials, waits for readiness transitions and offers the external network services. WifiCred stores the SoftAP credentials and the external network record in NVS. WifiIf owns the ESP-IDF network interfaces, driver and event registrations.
 
-A phone that is on the home network reaches the camera at the address the home router gave it and keeps its Internet access. The SoftAP stays on for first setup and as a fallback when the home network is not in range.
+A phone that is on the external network reaches the camera at the address that network gave it and keeps its Internet access. The SoftAP stays on for first setup and as a fallback when the external network is not in range.
 
 The requirements this specification refines are in the software requirements document ``NEOCAM-SRS-WifiStack``.
 
@@ -61,9 +61,9 @@ The requirements this specification refines are in the software requirements doc
    * - AP
      - Access point.
    * - Station
-     - A Wi-Fi client of an access point. Here: the camera as a client of the home router.
-   * - Home network
-     - The user's own Wi-Fi network that the camera joins as a station.
+     - A Wi-Fi client of an access point. Here: the camera as a client of the external network.
+   * - External network
+     - A Wi-Fi network that the camera does not open itself and that the user chooses for it to join as a station, for example a home router or a phone hotspot.
    * - APSTA
      - ESP-IDF mode in which the SoftAP and the station run on the one radio at the same time.
    * - SSID
@@ -87,12 +87,12 @@ The requirements this specification refines are in the software requirements doc
 4 Constraints and assumptions
 -----------------------------
 
-* The SoftAP runs in every mode. The station runs only while a home network is selected.
-* The ESP32-S3 has one 2.4 GHz radio. While both links are up, the SoftAP uses the channel of the home network, whatever channel is configured. Clients of the SoftAP are interrupted briefly when the station scans or changes channel.
+* The SoftAP runs in every mode. The station runs only while an external network is selected.
+* The ESP32-S3 has one 2.4 GHz radio. While both links are up, the SoftAP uses the channel of the external network, whatever channel is configured. Clients of the SoftAP are interrupted briefly when the station scans or changes channel.
 * Open, WEP, WPA-only and enterprise networks are not joined. 5 GHz networks cannot be seen.
-* One home network is stored. Joining another replaces it.
-* The home network record is stored in NVS as text, like the SoftAP record. Protecting it at rest needs NVS encryption, which is outside this module.
-* BootCtrl serializes lifecycle operations. The readiness flag can be read concurrently. The home network services are serialized with each other by a mutex, not with the lifecycle operations: the caller must not use them during ``WifiMgr_Init`` or ``WifiMgr_Deinit``.
+* One external network is stored. Joining another replaces it.
+* The external network record is stored in NVS as text, like the SoftAP record. Protecting it at rest needs NVS encryption, which is outside this module.
+* BootCtrl serializes lifecycle operations. The readiness flag can be read concurrently. The external network services are serialized with each other by a mutex, not with the lifecycle operations: the caller must not use them during ``WifiMgr_Init`` or ``WifiMgr_Deinit``.
 * Read the native error from the serialized lifecycle context because its storage is not an atomic diagnostic channel.
 
 5 Dependencies and file structure
@@ -106,11 +106,11 @@ The requirements this specification refines are in the software requirements doc
    * - `NeoContracts <https://neotech-vietnam.github.io/NeoContracts/specification.html>`__
      - Defines shared status and platform types.
    * - `EbOs <https://neotech-vietnam.github.io/EbOs/specification.html>`__
-     - Delays readiness polls and provides the mutex that serializes the home network services.
+     - Delays readiness polls and provides the mutex that serializes the external network services.
    * - `LocalTime <https://neotech-vietnam.github.io/LocalTime/specification.html>`__
      - Measures the readiness wait deadline.
    * - ESP-IDF esp_wifi, esp_netif, esp_event, esp_timer and C atomics
-     - ESP-IDF networking backend. The timer spaces the home network attempts.
+     - ESP-IDF networking backend. The timer spaces the external network attempts.
    * - ESP-IDF nvs_flash, esp_mac, esp_random and bootloader_support
      - Credential storage, device identity and the RNG entropy source. BootCtrl initializes NVS before WifiMgr_Init.
 
@@ -155,13 +155,13 @@ Added in revision 1.1: ``WifiMgr/WifiMgr_Credentials.c``, ``WifiIf/WifiCred.h``,
      - :ref:`Credential resolution <sws-wifistack-credentials>`
      - ``test/test_wifi_credentials.c``; inspection of ``WifiIf/WifiIf_EspIdf.c``
    * - ``NEOCAM-SWS-WifiStack-007``
-     - Offer join, forget and status services for one home network, serialized by a mutex. A join validates, stores, then selects the network; if storing or selecting fails, the record is erased and the module returns to SoftAP-only. Refines ``SRS_WifiStack_00010``, ``-00011``, ``-00016``, ``-00017``, ``-00018``.
-     - :ref:`Home network services <sws-wifistack-home>`
-     - ``test/test_wifi_manager.c``
+     - Offer join, forget and status services for one external network, serialized by a mutex. A join validates, stores, then selects the network; if storing or selecting fails, the record is erased and the module returns to SoftAP-only. Refines ``SRS_WifiStack_00010``, ``-00011``, ``-00016``, ``-00017``, ``-00018``.
+     - :ref:`External network services <sws-wifistack-external>`
+     - ``test/test_wifi_manager.c``, cases ``TC_WifiStack_NET_001``, ``-002``, ``-004``, ``-005`` and ``-007`` to ``-010``
    * - ``NEOCAM-SWS-WifiStack-008``
-     - Keep the home network in NVS keys ``sta_ssid`` and ``sta_psk``, apart from the SoftAP keys, and select it again in ``WifiMgr_Init`` before the radio starts. A missing, invalid or unreadable record, or a driver refusal, leaves SoftAP-only operation and does not fail initialization. Refines ``SRS_WifiStack_00012``, ``-00013``.
-     - :ref:`Home network services <sws-wifistack-home>`
-     - ``test/test_wifi_manager.c``; inspection of ``WifiIf/WifiCred_EspIdf.c``
+     - Keep the external network in NVS keys ``sta_ssid`` and ``sta_psk``, apart from the SoftAP keys, and select it again in ``WifiMgr_Init`` before the radio starts. A missing, invalid or unreadable record, or a driver refusal, leaves SoftAP-only operation and does not fail initialization. Refines ``SRS_WifiStack_00012``, ``-00013``.
+     - :ref:`External network services <sws-wifistack-external>`
+     - ``test/test_wifi_manager.c``, cases ``TC_WifiStack_NET_003``, ``-006`` and ``-011``; inspection of ``WifiIf/WifiCred_EspIdf.c``
    * - ``NEOCAM-SWS-WifiStack-009``
      - Create the station interface at initialization and keep the driver in AP mode until a network is selected, then in APSTA mode. Join only WPA2-Personal or stronger. Refines ``SRS_WifiStack_00010``, ``-00011``.
      - :ref:`Station link in WifiIf <sws-wifistack-station>`
@@ -169,14 +169,14 @@ Added in revision 1.1: ``WifiMgr/WifiMgr_Credentials.c``, ``WifiIf/WifiCred.h``,
    * - ``NEOCAM-SWS-WifiStack-010``
      - Derive the link state, the cause of the latest failure and the IPv4 address from driver events and publish them as an atomic snapshot. The status type carries the network name and no passphrase. Refines ``SRS_WifiStack_00014``.
      - :ref:`Station link in WifiIf <sws-wifistack-station>`
-     - ``test/test_wifi_manager.c``; inspection of ``WifiIf/WifiIf_EspIdf.c``. Test on the board pending.
+     - ``test/test_wifi_manager.c``, case ``TC_WifiStack_NET_005``; inspection of ``WifiIf/WifiIf_EspIdf.c``. Test on the board pending.
    * - ``NEOCAM-SWS-WifiStack-011``
      - Retry a failed or lost link without end: three attempts one second apart, then one every 30 seconds, or every 2 minutes while a client is connected to the SoftAP. Refines ``SRS_WifiStack_00015``.
      - :ref:`Station link in WifiIf <sws-wifistack-station>`
      - Inspection of ``WifiIf/WifiIf_EspIdf.c``. Test on the board pending.
    * - ``NEOCAM-SWS-WifiStack-012``
-     - Never log the home network passphrase, and clear the native configuration and every temporary copy after use. Refines ``SRS_WifiStack_00017``.
-     - :ref:`Home network services <sws-wifistack-home>`
+     - Never log the external network passphrase, and clear the native configuration and every temporary copy after use. Refines ``SRS_WifiStack_00017``.
+     - :ref:`External network services <sws-wifistack-external>`
      - Inspection of ``WifiMgr/WifiMgr.c`` and ``WifiIf/WifiIf_EspIdf.c``
 
 7 Functional specification
@@ -210,12 +210,12 @@ WifiIf ownership and events
 
 WifiIf creates or borrows the default event loop, registers a Wi-Fi and an IP event handler and initializes the driver with RAM storage. AP start and stop events update the atomic ready flag. Cleanup acts on retained handles, while the shared ESP-IDF network stack initialization persists across restarts.
 
-.. _sws-wifistack-home:
+.. _sws-wifistack-external:
 
-Home network services
-~~~~~~~~~~~~~~~~~~~~~
+External network services
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``WifiMgr_Init`` creates the service mutex before ``WifiIf_Init`` and deletes it again if the driver cannot be initialized. After a successful ``WifiIf_Init`` it restores the home network: ``WifiCred_LoadStation`` reads the record, ``WifiMgr_ValidateCredentials`` checks it and ``WifiIf_SetStation`` selects it. If any of the three fails, no network is selected and initialization still returns ``NEO_OK``. The stack copy of the record is wiped in every case. Because the network is selected before ``WifiMgr_Start``, the first attempt begins as soon as the radio starts.
+``WifiMgr_Init`` creates the service mutex before ``WifiIf_Init`` and deletes it again if the driver cannot be initialized. After a successful ``WifiIf_Init`` it restores the external network: ``WifiCred_LoadStation`` reads the record, ``WifiMgr_ValidateCredentials`` checks it and ``WifiIf_SetStation`` selects it. If any of the three fails, no network is selected and initialization still returns ``NEO_OK``. The stack copy of the record is wiped in every case. Because the network is selected before ``WifiMgr_Start``, the first attempt begins as soon as the radio starts.
 
 ``WifiMgr_JoinNetwork`` returns ``NEO_E_STATE`` outside the initialized state and the validation result for an unacceptable network, before it touches storage or the driver. Under the mutex it calls ``WifiCred_StoreStation`` and then ``WifiIf_SetStation``. On success it remembers the network name for status reports. On any failure it calls ``WifiCred_EraseStation`` and ``WifiIf_SetStation(NULL_PTR)`` and forgets the name, so that a half-written or refused record is never kept. Joining replaces a network selected earlier. The service returns when the request is accepted, not when the link is up; the caller follows progress with ``WifiMgr_GetStationStatus``.
 
@@ -255,7 +255,7 @@ Error classification
 
 Validation returns ``NEO_E_PARAM`` for unsupported settings or a corrupt credential record. Missing credentials under the required policy return ``NEO_E_NOT_READY``. Driver failures are logged and mapped to memory or I/O status. The first native failure is retained by WifiIf. The manager reports ``NEO_E_TIMEOUT`` if the requested readiness state does not arrive.
 
-The home network services return ``NEO_E_STATE`` outside the initialized state, ``NEO_E_PARAM`` for a null pointer or an unacceptable network, and the storage or driver status otherwise. A network that cannot be reached is not an error of a service: it is reported through the link state and failure cause.
+The external network services return ``NEO_E_STATE`` outside the initialized state, ``NEO_E_PARAM`` for a null pointer or an unacceptable network, and the storage or driver status otherwise. A network that cannot be reached is not an error of a service: it is reported through the link state and failure cause.
 
 8 API specification
 -------------------
@@ -567,7 +567,7 @@ WifiMgr interfaces
    * - Representation / range
      - ``WIFIMGR_STATION_NOT_CONFIGURED`` (0), ``WIFIMGR_STATION_CONNECTING`` (1), ``WIFIMGR_STATION_CONNECTED`` (2).
    * - Description
-     - Home network link: no network selected; joining or waiting for the next attempt; joined and holding an IPv4 address.
+     - External network link: no network selected; joining or waiting for the next attempt; joined and holding an IPv4 address.
    * - Available via
      - ``WifiMgr_ConfigTypes.h``
 
@@ -601,7 +601,7 @@ WifiMgr interfaces
    * - Representation / range
      - ``WifiMgr_StationStateType state``, ``WifiMgr_StationFailureType failure``, ``char ssid[33]`` NUL-terminated, ``uint8 address[4]`` IPv4 in network order.
    * - Description
-     - Status of the home network link. The name is empty when no network is selected; the address is zero unless connected. Has no passphrase field.
+     - Status of the external network link. The name is empty when no network is selected; the address is zero unless connected. Has no passphrase field.
    * - Available via
      - ``WifiMgr_ConfigTypes.h``
 
@@ -616,9 +616,9 @@ WifiMgr interfaces
    * - Syntax
      - ``Neo_StatusType WifiMgr_JoinNetwork(const WifiMgr_CredentialsType *credentials)``
    * - Execution and reentrancy
-     - Synchronous for the request, asynchronous for the link. Callable from any task between ``WifiMgr_Init`` and ``WifiMgr_Deinit``; serialized with the other home network services. Writes NVS.
+     - Synchronous for the request, asynchronous for the link. Callable from any task between ``WifiMgr_Init`` and ``WifiMgr_Deinit``; serialized with the other external network services. Writes NVS.
    * - Parameters (in)
-     - ``credentials`` name and passphrase of the home network. The caller wipes its copy afterwards.
+     - ``credentials`` name and passphrase of the external network. The caller wipes its copy afterwards.
    * - Parameters (inout)
      - None.
    * - Parameters (out)
@@ -641,7 +641,7 @@ WifiMgr interfaces
    * - Syntax
      - ``Neo_StatusType WifiMgr_ForgetNetwork(void)``
    * - Execution and reentrancy
-     - Synchronous. Callable from any task between ``WifiMgr_Init`` and ``WifiMgr_Deinit``; serialized with the other home network services. Writes NVS.
+     - Synchronous. Callable from any task between ``WifiMgr_Init`` and ``WifiMgr_Deinit``; serialized with the other external network services. Writes NVS.
    * - Parameters (in)
      - None.
    * - Parameters (inout)
@@ -666,7 +666,7 @@ WifiMgr interfaces
    * - Syntax
      - ``Neo_StatusType WifiMgr_GetStationStatus(WifiMgr_StationStatusType *status)``
    * - Execution and reentrancy
-     - Synchronous. Callable from any task between ``WifiMgr_Init`` and ``WifiMgr_Deinit``; serialized with the other home network services.
+     - Synchronous. Callable from any task between ``WifiMgr_Init`` and ``WifiMgr_Deinit``; serialized with the other external network services.
    * - Parameters (in)
      - None.
    * - Parameters (inout)
@@ -676,7 +676,7 @@ WifiMgr interfaces
    * - Return value
      - ``NEO_OK``, ``NEO_E_PARAM``, ``NEO_E_STATE``
    * - Description
-     - Reports the home network link.
+     - Reports the external network link.
    * - Available via
      - ``WifiMgr.h``
 
@@ -821,7 +821,7 @@ WifiIf interfaces
    * - Execution and reentrancy
      - Synchronous. Not reentrant: WifiMgr serializes the calls. Valid after ``WifiIf_Init``, before or after ``WifiIf_Start``.
    * - Parameters (in)
-     - ``credentials`` home network to join, or ``NULL_PTR`` to leave it.
+     - ``credentials`` external network to join, or ``NULL_PTR`` to leave it.
    * - Parameters (inout)
      - None.
    * - Parameters (out)
@@ -829,7 +829,7 @@ WifiIf interfaces
    * - Return value
      - ``NEO_OK``, ``NEO_E_STATE``, ``NEO_E_PARAM`` ``NEO_E_IO``, ``NEO_E_MEMORY`` on backend failure.
    * - Description
-     - Selects the home network and switches between AP and APSTA mode.
+     - Selects the external network and switches between AP and APSTA mode.
    * - Available via
      - ``WifiIf.h``
 
@@ -922,9 +922,9 @@ WifiCred interfaces
 #. BootCtrl initializes NVS, then WifiMgr. WifiMgr validates settings, resolves credentials through WifiCred, initializes WifiIf and wipes its credential copy.
 #. WifiMgr requests start. WifiIf callbacks set readiness after AP_START and the manager returns success on observing it.
 #. On shutdown, WifiMgr requests stop, waits for AP_STOP readiness to clear, then deinitializes the owned resources.
-#. First setup: the user's phone is on the SoftAP. The application calls ``WifiMgr_JoinNetwork``. WifiMgr stores the record and WifiIf switches to APSTA and starts joining. The application polls ``WifiMgr_GetStationStatus`` until it reports connected and an address. The user moves the phone back to the home network and opens that address.
+#. First setup: the user's phone is on the SoftAP. The application calls ``WifiMgr_JoinNetwork``. WifiMgr stores the record and WifiIf switches to APSTA and starts joining. The application polls ``WifiMgr_GetStationStatus`` until it reports connected and an address. The user moves the phone to the external network and opens that address.
 #. Later starts: ``WifiMgr_Init`` selects the stored network, ``WifiMgr_Start`` starts the radio, and the station joins without user action while the SoftAP comes up as before.
-#. Home network out of range: attempts fail with "not found". After three quick attempts WifiIf tries every 30 seconds, and every 2 minutes while a client uses the SoftAP.
+#. External network out of range: attempts fail with "not found". After three quick attempts WifiIf tries every 30 seconds, and every 2 minutes while a client uses the SoftAP.
 
 10 Configuration specification
 ------------------------------
@@ -946,7 +946,7 @@ WifiCred interfaces
    * - Effective
      - Compiled into firmware and read at WifiMgr_Init.
 
-.. list-table:: Home network retry policy
+.. list-table:: External network retry policy
    :header-rows: 1
    :class: specification-fields
 

@@ -12,7 +12,12 @@
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
 
-/* Product configuration may tune the home network retry policy. */
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-011], TRACE[SRS_WifiStack_00015]
+ *  @details Defaults of the external network retry policy; product configuration
+ *           (WifiMgr_Cfg.h) may override each one. FAST_RETRIES attempts follow
+ *           FAST_RETRY_MS apart, later attempts RETRY_MS apart, or BUSY_RETRY_MS apart
+ *           while a client is connected to the SoftAP.
+ */
 #ifndef WIFI_MGR_STATION_FAST_RETRIES
 #define WIFI_MGR_STATION_FAST_RETRIES 3U
 #endif
@@ -27,16 +32,39 @@
 #endif
 
 static esp_netif_t *ap_netif;
-static esp_netif_t *sta_netif;
 static esp_event_handler_instance_t event_handler;
-static esp_event_handler_instance_t ip_handler;
-static esp_timer_handle_t retry_timer;
+
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-009], TRACE[SRS_WifiStack_00010]
+ *  @details Station interface towards the external network and its driver attachment.
+ *           Both exist from WifiIf_Init to WifiIf_Deinit, also in SoftAP-only mode.
+ */
+static esp_netif_t *sta_netif;
 static boolean sta_attached;
-/* Written by the Wi-Fi event and timer contexts, read by any task. */
+
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
+ *  @details Registration of ip_event, which reports the address the external network gave.
+ */
+static esp_event_handler_instance_t ip_handler;
+
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-011], TRACE[SRS_WifiStack_00015]
+ *  @details One-shot timer that starts the next connection attempt.
+ */
+static esp_timer_handle_t retry_timer;
+
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
+ *  @details Snapshot of the external network link. Written by the Wi-Fi event and timer
+ *           contexts and by WifiIf_SetStation, read by any task, hence atomic.
+ *           station_address is IPv4 in network byte order and zero when there is none.
+ */
 static atomic_bool station_selected;
 static atomic_int station_state;
 static atomic_int station_failure;
-static atomic_uint station_address; /* IPv4 in network byte order, zero when none. */
+static atomic_uint station_address;
+
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-011], TRACE[SRS_WifiStack_00015]
+ *  @details Inputs of the retry policy: failed attempts since the last success, and the
+ *           number of clients connected to the SoftAP.
+ */
 static atomic_uint station_attempts;
 static atomic_int softap_clients;
 static boolean netif_initialized;
@@ -55,6 +83,10 @@ static Neo_StatusType record_error(esp_err_t error, const char *operation)
     return error == ESP_ERR_NO_MEM ? NEO_E_MEMORY : NEO_E_IO;
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
+ *  @details Starts a fresh link snapshot: no failure, no address, no counted attempts.
+ *  @param[in] state State to publish, NOT_CONFIGURED or CONNECTING.
+ */
 static void reset_station(WifiMgr_StationStateType state)
 {
     atomic_store(&station_state, (int)state);
@@ -63,10 +95,13 @@ static void reset_station(WifiMgr_StationStateType state)
     atomic_store(&station_attempts, 0U);
 }
 
-/* The first attempts follow quickly. Later ones are spaced, and spaced further while a
- * client uses the SoftAP: each attempt scans, which takes the one radio away from the
- * SoftAP channel for a moment. Attempts never stop, so the camera returns to the home
- * network by itself. */
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-011], TRACE[SRS_WifiStack_00015]
+ *  @details Arms the timer for the next connection attempt. The first attempts follow
+ *           quickly. Later ones are spaced, and spaced further while a client uses the
+ *           SoftAP: each attempt scans, which takes the one radio away from the SoftAP
+ *           channel for a moment. Attempts never stop, so the camera returns to the
+ *           external network by itself.
+ */
 static void schedule_retry(void)
 {
     if (retry_timer == NULL_PTR) return;
@@ -78,6 +113,11 @@ static void schedule_retry(void)
     (void)esp_timer_start_once(retry_timer, delay_ms * 1000U);
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-011], TRACE[SRS_WifiStack_00015]
+ *  @details Timer callback: starts one connection attempt if a network is still selected
+ *           and not connected, and schedules the next one when the driver refuses.
+ *  @param[in] arg Unused.
+ */
 static void retry_station(void *arg)
 {
     (void)arg;
@@ -86,6 +126,12 @@ static void retry_station(void *arg)
     if (esp_wifi_connect() != ESP_OK) schedule_retry();
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
+ *  @details Maps a native disconnect reason to the cause shown to the user.
+ *  @param[in] reason   Reason code of the disconnect event.
+ *  @param[in] previous Cause published so far; kept when the camera itself left the network.
+ *  @return  Network not found, passphrase rejected, or other.
+ */
 static WifiMgr_StationFailureType failure_from_reason(uint8_t reason, WifiMgr_StationFailureType previous)
 {
     switch (reason) {
@@ -106,6 +152,16 @@ static WifiMgr_StationFailureType failure_from_reason(uint8_t reason, WifiMgr_St
     }
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[NEOCAM-SWS-WifiStack-011],
+ *           TRACE[SRS_WifiStack_00014], TRACE[SRS_WifiStack_00015]
+ *  @details Changed for the external network: counts SoftAP clients, starts the first
+ *           attempt when the station starts, and on a lost link publishes the cause and
+ *           schedules a retry. SoftAP readiness handling is unchanged.
+ *  @param[in] arg  Unused.
+ *  @param[in] base Unused; the handler is registered for WIFI_EVENT only.
+ *  @param[in] id   Wi-Fi event identifier.
+ *  @param[in] data Event payload, may be NULL_PTR.
+ */
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -143,6 +199,14 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
+ *  @details Publishes the connected state with the address received from the external
+ *           network, and returns to connecting when the address is lost.
+ *  @param[in] arg  Unused.
+ *  @param[in] base Unused; the handler is registered for IP_EVENT only.
+ *  @param[in] id   IP event identifier.
+ *  @param[in] data Event payload, may be NULL_PTR.
+ */
 static void ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -153,13 +217,19 @@ static void ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         atomic_store(&station_failure, (int)WIFIMGR_STATION_FAILURE_NONE);
         atomic_store(&station_attempts, 0U);
         atomic_store(&station_state, (int)WIFIMGR_STATION_CONNECTED);
-        ESP_LOGI("WifiIf", "Home network joined, address " IPSTR, IP2STR(&event->ip_info.ip));
+        ESP_LOGI("WifiIf", "External network joined, address " IPSTR, IP2STR(&event->ip_info.ip));
     } else if (id == IP_EVENT_STA_LOST_IP) {
         atomic_store(&station_address, 0U);
         if (atomic_load(&station_selected)) atomic_store(&station_state, (int)WIFIMGR_STATION_CONNECTING);
     }
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-009], TRACE[NEOCAM-SWS-WifiStack-011],
+ *           TRACE[SRS_WifiStack_00010], TRACE[SRS_WifiStack_00015]
+ *  @details Changed for the external network: also creates the station interface, the
+ *           retry timer and the IP event handler, and turns modem sleep off. The driver
+ *           still starts in AP mode. The rest of the contract is documented in WifiIf.h.
+ */
 Neo_StatusType WifiIf_Init(const WifiMgr_ConfigType *config,
                            const WifiMgr_CredentialsType *credentials)
 {
@@ -209,8 +279,8 @@ Neo_StatusType WifiIf_Init(const WifiMgr_ConfigType *config,
     sta_attached = TRUE;
     error = esp_wifi_set_default_wifi_sta_handlers();
     if (error != ESP_OK) goto failed;
-    /* Announce the device name to the home router. An SSID that is not a valid host
-     * name keeps the SDK default, which is not an error. */
+    /* Announce the device name to the access point of the external network. An SSID that
+     * is not a valid host name keeps the SDK default, which is not an error. */
     (void)esp_netif_set_hostname(sta_netif, credentials->ssid);
     const esp_timer_create_args_t timer_args = {.callback = retry_station, .name = "wifi_sta_retry"};
     error = esp_timer_create(&timer_args, &retry_timer);
@@ -269,6 +339,11 @@ Neo_StatusType WifiIf_Start(void)
     return NEO_OK;
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[NEOCAM-SWS-WifiStack-011], TRACE[SRS_WifiStack_00014]
+ *  @details Changed for the external network: stops the retry timer and reports a selected
+ *           network as connecting without an address. The rest of the contract is
+ *           documented in WifiIf.h.
+ */
 Neo_StatusType WifiIf_Stop(void)
 {
     if (!wifi_started) return NEO_OK;
@@ -281,6 +356,11 @@ Neo_StatusType WifiIf_Stop(void)
     return NEO_OK;
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-009], TRACE[NEOCAM-SWS-WifiStack-012],
+ *           TRACE[SRS_WifiStack_00010], TRACE[SRS_WifiStack_00011], TRACE[SRS_WifiStack_00017]
+ *  @details Implements the contract documented in WifiIf.h. The native configuration that
+ *           holds the passphrase is cleared after use, and the passphrase is never logged.
+ */
 Neo_StatusType WifiIf_SetStation(const WifiMgr_CredentialsType *credentials)
 {
     if (!wifi_initialized) return NEO_E_STATE;
@@ -298,7 +378,7 @@ Neo_StatusType WifiIf_SetStation(const WifiMgr_CredentialsType *credentials)
             error = esp_wifi_set_mode(WIFI_MODE_AP);
             if (error != ESP_OK) return record_error(error, "station leave");
         }
-        ESP_LOGI("WifiIf", "Home network: none");
+        ESP_LOGI("WifiIf", "External network: none");
         return NEO_OK;
     }
     wifi_config_t wifi = {0};
@@ -320,12 +400,15 @@ Neo_StatusType WifiIf_SetStation(const WifiMgr_CredentialsType *credentials)
     reset_station(WIFIMGR_STATION_CONNECTING);
     atomic_store(&station_selected, true);
     /* The passphrase is never logged, whatever log_credentials says. */
-    ESP_LOGI("WifiIf", "Home network: %s", credentials->ssid);
+    ESP_LOGI("WifiIf", "External network: %s", credentials->ssid);
     /* Before WifiIf_Start the station start event begins the first attempt. */
     if (wifi_started && esp_wifi_connect() != ESP_OK) schedule_retry();
     return NEO_OK;
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
+ *  @details Implements the contract documented in WifiIf.h.
+ */
 void WifiIf_GetStation(WifiMgr_StationStateType *state, WifiMgr_StationFailureType *failure,
                        uint8 address[4])
 {
@@ -337,6 +420,11 @@ void WifiIf_GetStation(WifiMgr_StationStateType *state, WifiMgr_StationFailureTy
     }
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-009], TRACE[NEOCAM-SWS-WifiStack-011], TRACE[SRS_WifiStack_00010]
+ *  @details Changed for the external network: also deletes the retry timer, the IP event
+ *           handler and the station interface, and clears the link snapshot. The rest of
+ *           the contract is documented in WifiIf.h.
+ */
 Neo_StatusType WifiIf_Deinit(void)
 {
     Neo_StatusType result = WifiIf_Stop();

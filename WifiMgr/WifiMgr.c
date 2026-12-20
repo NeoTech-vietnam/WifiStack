@@ -6,10 +6,23 @@
 #include "WifiIf.h"
 
 static boolean initialized;
-/* Serializes the home network services; the SSID is the only part of the record kept in RAM. */
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-007], TRACE[SRS_WifiStack_00018]
+ *  @details Serializes the external network services. Created by WifiMgr_Init and deleted
+ *           by WifiMgr_Deinit.
+ */
 static EbOs_MutexType station_lock;
+
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
+ *  @details Name of the selected external network, empty when none is selected. It is the
+ *           only part of the stored record kept in RAM; the passphrase is never kept.
+ */
 static char station_ssid[WIFIMGR_SSID_MAX_LENGTH + 1U];
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
+ *  @details Copies the network name that status reports show and clears the rest of the buffer.
+ *  @param[in] ssid Null-terminated name of the selected network, or NULL_PTR for none.
+ *  @pre     The caller holds station_lock, or runs inside WifiMgr_Init or WifiMgr_Deinit.
+ */
 static void remember_station(const char *ssid)
 {
     uint32 index = 0U;
@@ -21,8 +34,12 @@ static void remember_station(const char *ssid)
     for (; index <= WIFIMGR_SSID_MAX_LENGTH; ++index) station_ssid[index] = '\0';
 }
 
-/* A missing, unreadable or rejected home network record leaves the SoftAP as the only
- * network; it never prevents the camera from starting. */
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00012], TRACE[SRS_WifiStack_00013]
+ *  @details Selects the stored external network during start-up. A missing, unreadable or
+ *           rejected record leaves the SoftAP as the only network; it never prevents the
+ *           camera from starting. The passphrase is wiped from the stack before returning.
+ *  @pre     WifiIf_Init succeeded and no external network service can run yet.
+ */
 static void restore_station(void)
 {
     WifiMgr_CredentialsType station;
@@ -45,6 +62,12 @@ static Neo_StatusType wait_for_state(boolean ready)
     return NEO_OK;
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-007], TRACE[NEOCAM-SWS-WifiStack-008],
+ *           TRACE[SRS_WifiStack_00012], TRACE[SRS_WifiStack_00013], TRACE[SRS_WifiStack_00018]
+ *  @details Changed for the external network: creates station_lock before the driver starts
+ *           and deletes it again when the driver refuses to start, then restores the stored
+ *           network. The rest of the contract is documented in WifiMgr.h.
+ */
 Neo_StatusType WifiMgr_Init(void)
 {
     if (initialized) return NEO_OK;
@@ -86,6 +109,11 @@ Neo_StatusType WifiMgr_Stop(void)
     return wait_for_state(FALSE);
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-007], TRACE[SRS_WifiStack_00018]
+ *  @details Changed for the external network: deletes station_lock and clears the remembered
+ *           network name, so the services answer NEO_E_STATE until the next WifiMgr_Init.
+ *           The stored record is kept. The rest of the contract is documented in WifiMgr.h.
+ */
 Neo_StatusType WifiMgr_Deinit(void)
 {
     Neo_StatusType result = WifiMgr_Stop();
@@ -106,6 +134,10 @@ boolean WifiMgr_IsReady(void)
     return WifiIf_IsReady();
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-007], TRACE[SRS_WifiStack_00010], TRACE[SRS_WifiStack_00011],
+ *           TRACE[SRS_WifiStack_00017], TRACE[SRS_WifiStack_00018]
+ *  @details Implements the contract documented in WifiMgr.h.
+ */
 Neo_StatusType WifiMgr_JoinNetwork(const WifiMgr_CredentialsType *credentials)
 {
     if (!initialized) return NEO_E_STATE;
@@ -129,6 +161,9 @@ Neo_StatusType WifiMgr_JoinNetwork(const WifiMgr_CredentialsType *credentials)
     return result;
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-007], TRACE[SRS_WifiStack_00016], TRACE[SRS_WifiStack_00018]
+ *  @details Implements the contract documented in WifiMgr.h.
+ */
 Neo_StatusType WifiMgr_ForgetNetwork(void)
 {
     if (!initialized) return NEO_E_STATE;
@@ -143,6 +178,10 @@ Neo_StatusType WifiMgr_ForgetNetwork(void)
     return result;
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-007], TRACE[NEOCAM-SWS-WifiStack-010],
+ *           TRACE[SRS_WifiStack_00014], TRACE[SRS_WifiStack_00018]
+ *  @details Implements the contract documented in WifiMgr.h.
+ */
 Neo_StatusType WifiMgr_GetStationStatus(WifiMgr_StationStatusType *status)
 {
     if (status == NULL_PTR) return NEO_E_PARAM;

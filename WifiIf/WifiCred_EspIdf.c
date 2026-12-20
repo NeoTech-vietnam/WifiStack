@@ -12,7 +12,10 @@
 #define WIFI_CRED_NAMESPACE "neo_wifi"
 #define WIFI_CRED_SSID_KEY "ssid"
 #define WIFI_CRED_PASSWORD_KEY "psk"
-/* Home network record written by WifiMgr_JoinNetwork; factory tooling does not use it. */
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00012]
+ *  @details NVS keys of the external network record written by WifiMgr_JoinNetwork. They
+ *           are apart from the SoftAP keys above, and factory tooling does not use them.
+ */
 #define WIFI_CRED_STATION_SSID_KEY "sta_ssid"
 #define WIFI_CRED_STATION_PASSWORD_KEY "sta_psk"
 
@@ -24,6 +27,15 @@ static Neo_StatusType map_error(esp_err_t error, const char *operation)
     return error == ESP_ERR_NO_MEM ? NEO_E_MEMORY : NEO_E_IO;
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-003], TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00012]
+ *  @details Reads one name and passphrase pair from the Wi-Fi namespace. Shared by the SoftAP
+ *           record and the external network record, which differ only in their keys.
+ *  @param[in]  ssid_key     NVS key of the network name.
+ *  @param[in]  password_key NVS key of the passphrase.
+ *  @param[out] credentials  Receives the record; its content is undefined on failure.
+ *  @return  NEO_OK, NEO_E_PARAM for a null pointer, NEO_E_NOT_READY when no record exists,
+ *           NEO_E_MEMORY or NEO_E_IO when the storage fails.
+ */
 static Neo_StatusType load(const char *ssid_key, const char *password_key,
                            WifiMgr_CredentialsType *credentials)
 {
@@ -41,6 +53,14 @@ static Neo_StatusType load(const char *ssid_key, const char *password_key,
     return map_error(error, "load");
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-003], TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00012]
+ *  @details Writes one name and passphrase pair to the Wi-Fi namespace and commits it.
+ *  @param[in] ssid_key     NVS key of the network name.
+ *  @param[in] password_key NVS key of the passphrase.
+ *  @param[in] credentials  Validated record to store.
+ *  @return  NEO_OK, NEO_E_PARAM for a null pointer, NEO_E_MEMORY or NEO_E_IO when the
+ *           storage fails. The caller erases the record after a failure.
+ */
 static Neo_StatusType store(const char *ssid_key, const char *password_key,
                             const WifiMgr_CredentialsType *credentials)
 {
@@ -55,26 +75,43 @@ static Neo_StatusType store(const char *ssid_key, const char *password_key,
     return map_error(error, "store");
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-003]
+ *  @details Behavior unchanged; the body moved to load() so the external network record
+ *           can share it. Implements the contract documented in WifiCred.h.
+ */
 Neo_StatusType WifiCred_Load(WifiMgr_CredentialsType *credentials)
 {
     return load(WIFI_CRED_SSID_KEY, WIFI_CRED_PASSWORD_KEY, credentials);
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-003]
+ *  @details Behavior unchanged; the body moved to store() so the external network record
+ *           can share it. Implements the contract documented in WifiCred.h.
+ */
 Neo_StatusType WifiCred_Store(const WifiMgr_CredentialsType *credentials)
 {
     return store(WIFI_CRED_SSID_KEY, WIFI_CRED_PASSWORD_KEY, credentials);
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00012]
+ *  @details Implements the contract documented in WifiCred.h.
+ */
 Neo_StatusType WifiCred_LoadStation(WifiMgr_CredentialsType *credentials)
 {
     return load(WIFI_CRED_STATION_SSID_KEY, WIFI_CRED_STATION_PASSWORD_KEY, credentials);
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00012]
+ *  @details Implements the contract documented in WifiCred.h.
+ */
 Neo_StatusType WifiCred_StoreStation(const WifiMgr_CredentialsType *credentials)
 {
     return store(WIFI_CRED_STATION_SSID_KEY, WIFI_CRED_STATION_PASSWORD_KEY, credentials);
 }
 
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00016], TRACE[SRS_WifiStack_00017]
+ *  @details Implements the contract documented in WifiCred.h.
+ */
 Neo_StatusType WifiCred_EraseStation(void)
 {
     nvs_handle_t handle;
