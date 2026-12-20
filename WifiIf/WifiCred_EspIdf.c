@@ -109,7 +109,8 @@ Neo_StatusType WifiCred_StoreStation(const WifiMgr_CredentialsType *credentials)
     return store(WIFI_CRED_STATION_SSID_KEY, WIFI_CRED_STATION_PASSWORD_KEY, credentials);
 }
 
-/** @brief   TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00016], TRACE[SRS_WifiStack_00017]
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-007], TRACE[NEOCAM-SWS-WifiStack-008],
+ *           TRACE[SRS_WifiStack_00016], TRACE[SRS_WifiStack_00017]
  *  @details Implements the contract documented in WifiCred.h.
  */
 Neo_StatusType WifiCred_EraseStation(void)

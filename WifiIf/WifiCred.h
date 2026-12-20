@@ -23,7 +23,8 @@ Neo_StatusType WifiCred_LoadStation(WifiMgr_CredentialsType *credentials);
  */
 Neo_StatusType WifiCred_StoreStation(const WifiMgr_CredentialsType *credentials);
 
-/** @brief   TRACE[NEOCAM-SWS-WifiStack-008], TRACE[SRS_WifiStack_00016], TRACE[SRS_WifiStack_00017]
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-007], TRACE[NEOCAM-SWS-WifiStack-008],
+ *           TRACE[SRS_WifiStack_00016], TRACE[SRS_WifiStack_00017]
  *  @details Erases the external network record, passphrase first.
  *  @return  NEO_OK, also when no record exists; NEO_E_IO, NEO_E_MEMORY.
  */

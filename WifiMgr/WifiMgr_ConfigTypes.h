@@ -33,7 +33,7 @@ typedef struct {
 
 extern const WifiMgr_ConfigType WifiMgr_Config;
 
-/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014], TRACE[SRS_WifiStack_00010]
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
  *  @details State of the station link to the external network. The SoftAP stays
  *           available in every state.
  */
@@ -53,7 +53,7 @@ typedef enum {
     WIFIMGR_STATION_FAILURE_OTHER
 } WifiMgr_StationFailureType;
 
-/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014], TRACE[SRS_WifiStack_00017]
+/** @brief   TRACE[NEOCAM-SWS-WifiStack-010], TRACE[SRS_WifiStack_00014]
  *  @details Report of the external network link. It has no passphrase member, so no
  *           caller can read the passphrase back.
  */

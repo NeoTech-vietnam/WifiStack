@@ -231,7 +231,7 @@ static void test_external_network(void)
     /* TC_WifiStack_NET_005: joining stores the record, selects it in the driver and reports the
      * state, failure cause, name and address, and never the passphrase.
      * TRACE[NEOCAM-SWS-WifiStack-007], TRACE[NEOCAM-SWS-WifiStack-010],
-     * TRACE[SRS_WifiStack_00010], TRACE[SRS_WifiStack_00012], TRACE[SRS_WifiStack_00014] */
+     * TRACE[SRS_WifiStack_00010], TRACE[SRS_WifiStack_00014] */
     assert(WifiMgr_JoinNetwork(&network) == NEO_OK);
     assert(station_stored && strcmp(stored_station.password, "test-passphrase") == 0);
     assert(driver_selected && strcmp(driver_station, "Test Network") == 0);

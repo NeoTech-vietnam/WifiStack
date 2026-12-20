@@ -102,7 +102,7 @@ whole feature are in ``NEOCAM-SRS-ExternalNetwork`` in the integration repositor
      - Host test ``TC_WifiStack_NET_004``; inspection of the ESP-IDF adapter.
    * - ``SRS_WifiStack_00012``
      - The selected external network shall be kept in persistent device storage, apart from the SoftAP credentials so that neither record can overwrite the other, and shall be selected again at startup before the radio starts. Derived from ``SRS_NeoCam_00004``.
-     - Host test ``TC_WifiStack_NET_005``, ``-006`` with a stand-in credential store; inspection of the storage keys.
+     - Host test ``TC_WifiStack_NET_006`` with a stand-in credential store; inspection of the storage keys.
    * - ``SRS_WifiStack_00013``
      - A missing, corrupt or unreadable external network record, or a driver that refuses it, shall not prevent the SoftAP from starting. Derived from ``SRS_NeoCam_00002``.
      - Host test ``TC_WifiStack_NET_003``, ``-011``.
