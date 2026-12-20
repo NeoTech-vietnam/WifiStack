@@ -33,4 +33,27 @@ typedef struct {
 
 extern const WifiMgr_ConfigType WifiMgr_Config;
 
+/* Home network (station) link. The SoftAP stays available in every state. */
+typedef enum {
+    WIFIMGR_STATION_NOT_CONFIGURED = 0, /* No home network stored: SoftAP only. */
+    WIFIMGR_STATION_CONNECTING,         /* Joining, or waiting for the next attempt. */
+    WIFIMGR_STATION_CONNECTED           /* Joined and holding an IPv4 address. */
+} WifiMgr_StationStateType;
+
+/* Cause of the latest failed attempt; cleared when an address is obtained. */
+typedef enum {
+    WIFIMGR_STATION_FAILURE_NONE = 0,
+    WIFIMGR_STATION_FAILURE_NOT_FOUND,  /* No such network in range. */
+    WIFIMGR_STATION_FAILURE_AUTH,       /* Passphrase rejected. */
+    WIFIMGR_STATION_FAILURE_OTHER
+} WifiMgr_StationFailureType;
+
+/* Never carries the passphrase. */
+typedef struct {
+    WifiMgr_StationStateType state;
+    WifiMgr_StationFailureType failure;
+    char ssid[WIFIMGR_SSID_MAX_LENGTH + 1U]; /* Empty when not configured. */
+    uint8 address[4];                        /* Station IPv4 address; zero unless connected. */
+} WifiMgr_StationStatusType;
+
 #endif

@@ -12,6 +12,9 @@
 #define WIFI_CRED_NAMESPACE "neo_wifi"
 #define WIFI_CRED_SSID_KEY "ssid"
 #define WIFI_CRED_PASSWORD_KEY "psk"
+/* Home network record written by WifiMgr_JoinNetwork; factory tooling does not use it. */
+#define WIFI_CRED_STATION_SSID_KEY "sta_ssid"
+#define WIFI_CRED_STATION_PASSWORD_KEY "sta_psk"
 
 static Neo_StatusType map_error(esp_err_t error, const char *operation)
 {
@@ -21,33 +24,71 @@ static Neo_StatusType map_error(esp_err_t error, const char *operation)
     return error == ESP_ERR_NO_MEM ? NEO_E_MEMORY : NEO_E_IO;
 }
 
-Neo_StatusType WifiCred_Load(WifiMgr_CredentialsType *credentials)
+static Neo_StatusType load(const char *ssid_key, const char *password_key,
+                           WifiMgr_CredentialsType *credentials)
 {
     if (credentials == NULL_PTR) return NEO_E_PARAM;
     nvs_handle_t handle;
     esp_err_t error = nvs_open(WIFI_CRED_NAMESPACE, NVS_READONLY, &handle);
     if (error != ESP_OK) return map_error(error, "open");
     size_t length = sizeof(credentials->ssid);
-    error = nvs_get_str(handle, WIFI_CRED_SSID_KEY, credentials->ssid, &length);
+    error = nvs_get_str(handle, ssid_key, credentials->ssid, &length);
     if (error == ESP_OK) {
         length = sizeof(credentials->password);
-        error = nvs_get_str(handle, WIFI_CRED_PASSWORD_KEY, credentials->password, &length);
+        error = nvs_get_str(handle, password_key, credentials->password, &length);
     }
     nvs_close(handle);
     return map_error(error, "load");
 }
 
-Neo_StatusType WifiCred_Store(const WifiMgr_CredentialsType *credentials)
+static Neo_StatusType store(const char *ssid_key, const char *password_key,
+                            const WifiMgr_CredentialsType *credentials)
 {
     if (credentials == NULL_PTR) return NEO_E_PARAM;
     nvs_handle_t handle;
     esp_err_t error = nvs_open(WIFI_CRED_NAMESPACE, NVS_READWRITE, &handle);
     if (error != ESP_OK) return map_error(error, "open");
-    error = nvs_set_str(handle, WIFI_CRED_SSID_KEY, credentials->ssid);
-    if (error == ESP_OK) error = nvs_set_str(handle, WIFI_CRED_PASSWORD_KEY, credentials->password);
+    error = nvs_set_str(handle, ssid_key, credentials->ssid);
+    if (error == ESP_OK) error = nvs_set_str(handle, password_key, credentials->password);
     if (error == ESP_OK) error = nvs_commit(handle);
     nvs_close(handle);
     return map_error(error, "store");
+}
+
+Neo_StatusType WifiCred_Load(WifiMgr_CredentialsType *credentials)
+{
+    return load(WIFI_CRED_SSID_KEY, WIFI_CRED_PASSWORD_KEY, credentials);
+}
+
+Neo_StatusType WifiCred_Store(const WifiMgr_CredentialsType *credentials)
+{
+    return store(WIFI_CRED_SSID_KEY, WIFI_CRED_PASSWORD_KEY, credentials);
+}
+
+Neo_StatusType WifiCred_LoadStation(WifiMgr_CredentialsType *credentials)
+{
+    return load(WIFI_CRED_STATION_SSID_KEY, WIFI_CRED_STATION_PASSWORD_KEY, credentials);
+}
+
+Neo_StatusType WifiCred_StoreStation(const WifiMgr_CredentialsType *credentials)
+{
+    return store(WIFI_CRED_STATION_SSID_KEY, WIFI_CRED_STATION_PASSWORD_KEY, credentials);
+}
+
+Neo_StatusType WifiCred_EraseStation(void)
+{
+    nvs_handle_t handle;
+    esp_err_t error = nvs_open(WIFI_CRED_NAMESPACE, NVS_READWRITE, &handle);
+    if (error != ESP_OK) return map_error(error, "open");
+    /* Erase the passphrase first: a partial erase must not leave a usable secret. */
+    error = nvs_erase_key(handle, WIFI_CRED_STATION_PASSWORD_KEY);
+    if (error == ESP_OK || error == ESP_ERR_NVS_NOT_FOUND) {
+        error = nvs_erase_key(handle, WIFI_CRED_STATION_SSID_KEY);
+    }
+    if (error == ESP_ERR_NVS_NOT_FOUND) error = ESP_OK;
+    if (error == ESP_OK) error = nvs_commit(handle);
+    nvs_close(handle);
+    return map_error(error, "erase");
 }
 
 Neo_StatusType WifiCred_GetDeviceId(uint8 device_id[WIFIMGR_DEVICE_ID_LENGTH])
